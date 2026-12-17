@@ -1,0 +1,21 @@
+node_modules/
+dist/
+.DS_Store
+
+# next.js
+.next/
+out/
+
+# testing
+coverage/
+
+# debug
+npm-debug.log*
+
+# env files
+.env*
+!.env.example
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
