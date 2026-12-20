@@ -2,6 +2,7 @@ import {
   MIN_RANK,
   TIER_RANK,
   type Assumptions,
+  type CachePricing,
   type Catalog,
   type ModelPricing,
   type QualityTier,
@@ -77,6 +78,8 @@ interface SegmentEvaluation {
   afterCacheMonthly: number;
   afterBatchMonthly: number;
   nonStackingHit: boolean;
+  belowMinCacheTokens?: { cachedTokens: number; minTokens: number };
+  usedLongContext: boolean;
 }
 
 interface CandidatePlan {
@@ -176,6 +179,42 @@ function validateAndIndexCatalog(
         model.cache.writePerM,
         `model.${model.id}.cache.writePerM`,
       );
+      if (model.cache.minTokens !== undefined) {
+        assertNonNegativeFinite(
+          model.cache.minTokens,
+          `model.${model.id}.cache.minTokens`,
+        );
+      }
+    }
+    if (model.longContext !== undefined) {
+      assertNonNegativeFinite(
+        model.longContext.thresholdInputTokens,
+        `model.${model.id}.longContext.thresholdInputTokens`,
+      );
+      assertNonNegativeFinite(
+        model.longContext.inputPerM,
+        `model.${model.id}.longContext.inputPerM`,
+      );
+      assertNonNegativeFinite(
+        model.longContext.outputPerM,
+        `model.${model.id}.longContext.outputPerM`,
+      );
+      if (model.longContext.cache !== undefined) {
+        assertNonNegativeFinite(
+          model.longContext.cache.readPerM,
+          `model.${model.id}.longContext.cache.readPerM`,
+        );
+        assertNonNegativeFinite(
+          model.longContext.cache.writePerM,
+          `model.${model.id}.longContext.cache.writePerM`,
+        );
+        if (model.longContext.cache.minTokens !== undefined) {
+          assertNonNegativeFinite(
+            model.longContext.cache.minTokens,
+            `model.${model.id}.longContext.cache.minTokens`,
+          );
+        }
+      }
     }
     if (model.batchDiscount !== undefined) {
       assertFraction(
@@ -219,26 +258,71 @@ function getTier(
   return catalog.tiers[modelId]?.[taskType]?.tier ?? "not_recommended";
 }
 
+interface EffectiveRates {
+  inputPerM: number;
+  outputPerM: number;
+  cache?: CachePricing;
+  usedLongContext: boolean;
+}
+
+function resolveEffectiveRates(
+  model: ModelPricing,
+  avgInputTokens: number,
+): EffectiveRates {
+  if (
+    model.longContext !== undefined &&
+    avgInputTokens > model.longContext.thresholdInputTokens
+  ) {
+    return {
+      inputPerM: model.longContext.inputPerM,
+      outputPerM: model.longContext.outputPerM,
+      cache: model.longContext.cache ?? model.cache,
+      usedLongContext: true,
+    };
+  }
+  return {
+    inputPerM: model.inputPerM,
+    outputPerM: model.outputPerM,
+    cache: model.cache,
+    usedLongContext: false,
+  };
+}
+
 function evaluateSegment(
   model: ModelPricing,
   line: WorkloadLine,
   share: number,
   assumptions: Assumptions,
 ): SegmentEvaluation {
+  const rates = resolveEffectiveRates(model, line.avgInputTokens);
   const listUnit =
-    line.avgInputTokens * model.inputPerM +
-    line.avgOutputTokens * model.outputPerM;
+    line.avgInputTokens * rates.inputPerM +
+    line.avgOutputTokens * rates.outputPerM;
 
   let afterCacheUnit = listUnit;
-  if (model.cache !== undefined && line.cachedPrefixShare > 0) {
+  let belowMinCacheTokens: { cachedTokens: number; minTokens: number } | undefined;
+  let cacheApplied = false;
+
+  if (rates.cache !== undefined && line.cachedPrefixShare > 0) {
     const cachedTokens = line.avgInputTokens * line.cachedPrefixShare;
-    const cacheCostUnit =
-      (line.avgInputTokens - cachedTokens) * model.inputPerM +
-      cachedTokens *
-        (assumptions.cacheHitRate * model.cache.readPerM +
-          (1 - assumptions.cacheHitRate) * model.cache.writePerM) +
-      line.avgOutputTokens * model.outputPerM;
-    afterCacheUnit = Math.min(listUnit, cacheCostUnit);
+    if (
+      rates.cache.minTokens !== undefined &&
+      cachedTokens < rates.cache.minTokens
+    ) {
+      belowMinCacheTokens = {
+        cachedTokens,
+        minTokens: rates.cache.minTokens,
+      };
+    } else {
+      const cacheCostUnit =
+        (line.avgInputTokens - cachedTokens) * rates.inputPerM +
+        cachedTokens *
+          (assumptions.cacheHitRate * rates.cache.readPerM +
+            (1 - assumptions.cacheHitRate) * rates.cache.writePerM) +
+        line.avgOutputTokens * rates.outputPerM;
+      afterCacheUnit = Math.min(listUnit, cacheCostUnit);
+      cacheApplied = true;
+    }
   }
 
   let afterBatchUnit = afterCacheUnit;
@@ -258,10 +342,7 @@ function evaluateSegment(
   }
 
   const nonStackingHit = Boolean(
-    model.cache !== undefined &&
-      line.cachedPrefixShare > 0 &&
-      hasBatch &&
-      !model.batchStacksWithCache,
+    cacheApplied && hasBatch && !model.batchStacksWithCache,
   );
 
   const factor = (line.requestsPerMonth * share) / 1_000_000;
@@ -286,6 +367,8 @@ function evaluateSegment(
     afterCacheMonthly,
     afterBatchMonthly,
     nonStackingHit,
+    ...(belowMinCacheTokens ? { belowMinCacheTokens } : {}),
+    usedLongContext: rates.usedLongContext,
   };
 }
 
@@ -375,6 +458,7 @@ function describeTradeoff(
 function buildSteps(
   line: WorkloadLine,
   currentModel: ModelPricing,
+  baselineRates: EffectiveRates,
   baselineMonthly: number,
   selected: CandidatePlan,
   assumptions: Assumptions,
@@ -394,8 +478,8 @@ function buildSteps(
         requestsPerMonth: line.requestsPerMonth,
         avgInputTokens: line.avgInputTokens,
         avgOutputTokens: line.avgOutputTokens,
-        inputPerM: currentModel.inputPerM,
-        outputPerM: currentModel.outputPerM,
+        inputPerM: baselineRates.inputPerM,
+        outputPerM: baselineRates.outputPerM,
       },
       before: baselineMonthly,
       after: baselineMonthly,
@@ -527,6 +611,29 @@ function buildReasonAndNotes(
     );
   }
 
+  for (const seg of selected.segmentEvals) {
+    if (seg.belowMinCacheTokens) {
+      notes.push(
+        `Prompt caching disabled on "${seg.model.id}": cached prefix (${Math.round(seg.belowMinCacheTokens.cachedTokens)} tokens) is below the ${seg.belowMinCacheTokens.minTokens}-token minimum.`,
+      );
+    }
+    if (seg.usedLongContext && seg.model.longContext) {
+      notes.push(
+        `Long-context pricing tier applied on "${seg.model.id}" (avgInputTokens > ${seg.model.longContext.thresholdInputTokens.toLocaleString("en-US")}).`,
+      );
+    }
+  }
+
+  const seenLimitations = new Set<string>();
+  for (const seg of selected.segmentEvals) {
+    for (const lim of seg.model.limitations ?? []) {
+      if (!seenLimitations.has(lim)) {
+        seenLimitations.add(lim);
+        notes.push(lim);
+      }
+    }
+  }
+
   if (modelChange < -RELATIVE_TIE_TOLERANCE) {
     notes.push(
       `Selected model "${selected.primaryTargetId}" has a higher list price (+$${Math.abs(modelChange).toFixed(2)}/mo) than "${currentModel.id}", but wins on lower effective cost after caching/batching.`,
@@ -578,10 +685,11 @@ function evaluateLine(
   const requiredRank = MIN_RANK[line.quality];
   const currentBelowRequirement = currentRank < requiredRank;
 
+  const baselineRates = resolveEffectiveRates(currentModel, line.avgInputTokens);
   const baselineMonthly =
     (line.requestsPerMonth *
-      (line.avgInputTokens * currentModel.inputPerM +
-        line.avgOutputTokens * currentModel.outputPerM)) /
+      (line.avgInputTokens * baselineRates.inputPerM +
+        line.avgOutputTokens * baselineRates.outputPerM)) /
     1_000_000;
 
   if (!Number.isFinite(baselineMonthly)) {
@@ -778,6 +886,7 @@ function evaluateLine(
   const steps = buildSteps(
     line,
     currentModel,
+    baselineRates,
     baselineMonthly,
     selected,
     assumptions,

@@ -27,6 +27,14 @@ export type SizeClass = "flagship" | "mid" | "small";
 export interface CachePricing {
   readPerM: number;
   writePerM: number;
+  minTokens?: number;
+}
+
+export interface LongContextPricing {
+  thresholdInputTokens: number;
+  inputPerM: number;
+  outputPerM: number;
+  cache?: CachePricing;
 }
 
 export interface ModelPricing {
@@ -39,6 +47,8 @@ export interface ModelPricing {
   cache?: CachePricing;
   batchDiscount?: number;
   batchStacksWithCache?: boolean;
+  longContext?: LongContextPricing;
+  limitations?: string[];
   pricingCheckedOn: string;
   sourceUrl: string;
 }
