@@ -13,8 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SpendLens",
-  description: "Free LLM cost optimizer for comparing models, workloads, and inference spend.",
+  title: "SpendLens — LLM Cost Optimizer",
+  description:
+    "Estimate where your LLM spend goes and what you can safely optimize across 18 verified models and 6 provider groups.",
 };
 
 export default function RootLayout({
@@ -27,7 +28,9 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col bg-slate-50 text-slate-900">
+        {children}
+      </body>
     </html>
   );
 }
