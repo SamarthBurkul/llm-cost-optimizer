@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useFieldArray, useForm } from "react-hook-form";
+import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { Calculator, Plus, RotateCcw, Sparkles } from "lucide-react";
 import { listModelIds } from "@/data/catalog";
 import {
@@ -54,7 +54,7 @@ export function WorkloadForm({
     [],
   );
 
-  const { control, reset, watch, setValue, getValues } = useForm<DraftFormValues>({
+  const { control, reset, setValue, getValues } = useForm<DraftFormValues>({
     defaultValues,
   });
 
@@ -66,20 +66,27 @@ export function WorkloadForm({
 
   // Restore saved draft after mount (Strict-Mode safe: do not save until hydrated).
   React.useEffect(() => {
+    let active = true;
     const result = loadDraft(
       typeof window !== "undefined" ? window.localStorage : null,
     );
     if (result.draft) {
       reset(result.draft);
-      if (result.clearedUnknownModels > 0) {
+    }
+    queueMicrotask(() => {
+      if (!active) return;
+      if (result.draft && result.clearedUnknownModels > 0) {
         setRestoreNotice(
           `Restored your saved draft. ${result.clearedUnknownModels} unrecognized model selection${
             result.clearedUnknownModels > 1 ? "s were" : " was"
           } cleared for review.`,
         );
       }
-    }
-    setHydrated(true);
+      setHydrated(true);
+    });
+    return () => {
+      active = false;
+    };
   }, [reset]);
 
   // Apply AI-extracted or external draft updates without losing user control.
@@ -89,11 +96,17 @@ export function WorkloadForm({
     }
     lastExternalRef.current = externalDraft;
     reset(structuredClone(externalDraft));
-    setLineErrors({});
-    setFormError(null);
+    queueMicrotask(() => {
+      setLineErrors({});
+      setFormError(null);
+    });
   }, [externalDraft, reset]);
 
-  const watchedLines = watch("lines");
+  const watchedLines = useWatch({
+    control,
+    name: "lines",
+    defaultValue: defaultValues.lines,
+  });
 
   // Debounced localStorage persistence strictly after hydration completes.
   React.useEffect(() => {

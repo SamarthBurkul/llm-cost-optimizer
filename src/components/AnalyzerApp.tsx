@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Check, Copy, Link2, Loader2, Share2 } from "lucide-react";
+import { ArrowDown, Check, Copy, Link2, Loader2, Share2 } from "lucide-react";
+import { LeadCaptureForm } from "@/components/results/LeadCaptureForm";
 import { ReportView } from "@/components/results/ReportView";
 import {
   IntakeBox,
@@ -66,6 +67,7 @@ export function AnalyzerApp() {
   const [shareLoading, setShareLoading] = React.useState(false);
   const [shareError, setShareError] = React.useState<string | null>(null);
   const [shareResult, setShareResult] = React.useState<{
+    publicId: string;
     path: string;
     url: string;
   } | null>(null);
@@ -153,7 +155,11 @@ export function AnalyzerApp() {
         return;
       }
 
-      setShareResult({ path: json.path, url: json.url });
+      setShareResult({
+        publicId: json.publicId,
+        path: json.path,
+        url: json.url,
+      });
     } catch {
       setShareError(
         "Report sharing is temporarily unavailable. Your live report is still available below.",
@@ -198,51 +204,76 @@ export function AnalyzerApp() {
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <main className="mx-auto w-full max-w-5xl space-y-8 px-4 py-8 sm:px-6 sm:py-10">
         <header className="border-b border-slate-200 pb-6">
-          <div className="flex items-center gap-2">
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-600" />
-            <span className="text-sm font-bold tracking-tight text-slate-900">
-              {LANDING_COPY.brand}
-            </span>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-600" />
+              <span className="text-sm font-bold tracking-tight text-slate-900">
+                {LANDING_COPY.brand}
+              </span>
+            </div>
+            <a
+              href="#analyzer"
+              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2"
+            >
+              {LANDING_COPY.primaryCta}
+              <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
           </div>
-          <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+          <h1 className="mt-4 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
             {LANDING_COPY.tagline}
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-600">
             {LANDING_COPY.subtitle}
           </p>
+
+          <ol className="mt-5 grid gap-3 sm:grid-cols-3">
+            {LANDING_COPY.howItWorks.map((item) => (
+              <li
+                key={item.step}
+                className="rounded-md border border-slate-200 bg-white px-3 py-2.5 text-xs"
+              >
+                <p className="font-semibold text-slate-900">
+                  {item.step}. {item.title}
+                </p>
+                <p className="mt-0.5 text-slate-600">{item.description}</p>
+              </li>
+            ))}
+          </ol>
         </header>
 
-        <IntakeBox
-          hasExistingData={hasExistingData}
-          onApplyDraft={handleApplyAiDraft}
-        />
-
-        <section aria-label="Manual workload editor" className="space-y-3">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              {LANDING_COPY.manualHeading}
-            </h2>
-            <p className="text-xs text-slate-600">
-              {LANDING_COPY.manualSubheading}
-            </p>
-          </div>
-
-          <WorkloadForm
-            externalDraft={externalDraft}
-            externalDraftNotice={externalDraftNotice}
-            onClearExternalNotice={() => setExternalDraftNotice(null)}
-            onDraftChange={handleDraftChange}
-            onCalculate={handleCalculate}
-            hasCalculatedReport={Boolean(snapshot)}
-            onResetAll={handleResetAll}
+        <div id="analyzer" className="space-y-8 scroll-mt-6">
+          <IntakeBox
+            hasExistingData={hasExistingData}
+            onApplyDraft={handleApplyAiDraft}
           />
-        </section>
+
+          <section aria-label="Manual workload editor" className="space-y-3">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                {LANDING_COPY.manualHeading}
+              </h2>
+              <p className="text-xs text-slate-600">
+                {LANDING_COPY.manualSubheading}
+              </p>
+            </div>
+
+            <WorkloadForm
+              externalDraft={externalDraft}
+              externalDraftNotice={externalDraftNotice}
+              onClearExternalNotice={() => setExternalDraftNotice(null)}
+              onDraftChange={handleDraftChange}
+              onCalculate={handleCalculate}
+              hasCalculatedReport={Boolean(snapshot)}
+              onResetAll={handleResetAll}
+            />
+          </section>
+        </div>
 
         {snapshot ? (
           <div
             ref={resultsRef}
             tabIndex={-1}
-            className="space-y-4 border-t border-slate-200 pt-8 outline-none"
+            className="space-y-6 border-t border-slate-200 pt-8 outline-none"
           >
             {shareOpen && !isStale ? (
               <div
@@ -318,21 +349,54 @@ export function AnalyzerApp() {
               isStale={isStale}
               shareSlot={shareSlot}
             />
+
+            <LeadCaptureForm
+              lines={snapshot.lines}
+              report={snapshot.report}
+              existingPublicId={shareResult?.publicId ?? null}
+              isStale={isStale}
+            />
           </div>
         ) : null}
 
         <section
-          id="lead-capture"
-          aria-label="Follow-up options"
-          className="rounded-lg border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-600"
+          aria-label="Illustrative product snapshot"
+          className="rounded-lg border border-slate-200 bg-white p-5 text-xs text-slate-600"
         >
-          <h2 className="text-sm font-semibold text-slate-900">
-            Meterline follow-up &amp; price-drop alerts
-          </h2>
-          <p className="mt-1 text-xs text-slate-600">
-            Lead capture and email notifications are coming in the next milestone.
-            No personal data is collected or transmitted here yet.
+          <p className="font-semibold uppercase tracking-wide text-slate-500">
+            {LANDING_COPY.socialProof.label}
           </p>
+          <p className="mt-1 text-sm text-slate-700">
+            {LANDING_COPY.socialProof.summary}
+          </p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            {LANDING_COPY.socialProof.metrics.map((m) => (
+              <div key={m.label} className="rounded-md bg-slate-50 px-3 py-2">
+                <p className="text-lg font-bold tabular-nums text-emerald-800">
+                  {m.value}
+                </p>
+                <p className="text-xs text-slate-600">{m.label}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section aria-label="Frequently asked questions" className="space-y-3">
+          <h2 className="text-base font-semibold text-slate-900">
+            Frequently asked questions
+          </h2>
+          <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+            {LANDING_COPY.faqs.map((item) => (
+              <details key={item.q} className="group px-4 py-3 text-sm">
+                <summary className="cursor-pointer list-none font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30">
+                  {item.q}
+                </summary>
+                <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                  {item.a}
+                </p>
+              </details>
+            ))}
+          </div>
         </section>
       </main>
     </div>

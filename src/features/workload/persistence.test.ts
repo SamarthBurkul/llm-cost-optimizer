@@ -125,12 +125,33 @@ describe("Task 4: workload defaults, persistence, and messaging", () => {
     const low = getVerdictMessaging({
       verdict: "low",
       alreadyEfficient: false,
-      monthlySavings: 20,
+      monthlySavings: 49.99,
     });
     expect(low.headline).toBe(
       "Your current setup is already close to efficient.",
     );
     expect(low.ctaLabel).toBe("Notify me when prices drop for my stack");
+
+    const atFifty = getVerdictMessaging({
+      verdict: "moderate",
+      alreadyEfficient: false,
+      monthlySavings: 50,
+    });
+    expect(atFifty.tone).toBe("moderate");
+
+    const at999 = getVerdictMessaging({
+      verdict: "moderate",
+      alreadyEfficient: false,
+      monthlySavings: 999.99,
+    });
+    expect(at999.tone).toBe("moderate");
+
+    const at1000 = getVerdictMessaging({
+      verdict: "high",
+      alreadyEfficient: false,
+      monthlySavings: 1000,
+    });
+    expect(at1000.ctaLabel).toBe("Talk to Meterline");
 
     const efficient = getVerdictMessaging({
       verdict: "moderate",

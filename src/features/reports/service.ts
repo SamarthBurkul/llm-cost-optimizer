@@ -115,7 +115,14 @@ export interface CreateReportDeps {
 }
 
 export type CreateReportResult =
-  | { ok: true; status: 201; publicId: string; path: string; url: string }
+  | {
+      ok: true;
+      status: 201;
+      internalId: string;
+      publicId: string;
+      path: string;
+      url: string;
+    }
   | {
       ok: false;
       status: 400 | 429 | 503;
@@ -164,7 +171,7 @@ export async function createShareableReport(
     const serverReport = calculateReport(sanitizedLines, PRODUCTION_CATALOG);
     const publicId = crypto.randomBytes(16).toString("base64url");
 
-    await deps.repository.insert({
+    const inserted = await deps.repository.insert({
       publicId,
       input: sanitizedLines,
       result: serverReport,
@@ -176,6 +183,7 @@ export async function createShareableReport(
     return {
       ok: true,
       status: 201,
+      internalId: inserted.id,
       publicId,
       path: share.path,
       url: share.url,

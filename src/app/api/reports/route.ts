@@ -11,22 +11,35 @@ import { getConfiguredReportRepository } from "@/lib/supabase/report-repository"
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const noStoreHeaders = { "Cache-Control": "no-store" };
+
   const bodyResult = await readBoundedJson(request, REPORT_MAX_BODY_BYTES);
   if (!bodyResult.ok) {
     return NextResponse.json(
       { ok: false, error: bodyResult.error },
-      { status: bodyResult.status },
+      { status: bodyResult.status, headers: noStoreHeaders },
     );
   }
 
   const clientBucketId = getClientBucketId(request.headers);
+  if (!clientBucketId) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "Report sharing is temporarily unavailable. Your live report is still available below.",
+      },
+      { status: 503, headers: noStoreHeaders },
+    );
+  }
+
   const result = await createShareableReport(bodyResult.data, clientBucketId, {
     repository: getConfiguredReportRepository(),
     store: getConfiguredCounterStore(),
   });
 
   if (!result.ok) {
-    const headers: HeadersInit = {};
+    const headers: Record<string, string> = { ...noStoreHeaders };
     if (result.retryAfterSec) {
       headers["Retry-After"] = String(result.retryAfterSec);
     }
@@ -43,6 +56,6 @@ export async function POST(request: Request) {
       path: result.path,
       url: result.url,
     },
-    { status: 201 },
+    { status: 201, headers: noStoreHeaders },
   );
 }
